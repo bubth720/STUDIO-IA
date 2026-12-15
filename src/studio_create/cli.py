@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from studio_create import __version__, bridge, city, contracts
+from studio_create import __version__, bridge, city, contracts, ilot, integrations, unreal_ilot
 
 
 def emit(data, path: str | None) -> None:
@@ -42,11 +42,64 @@ def parser() -> argparse.ArgumentParser:
         metavar="NOM:PRESET",
         help="Caméra (répétable), ex. Avenue:travelling ; défaut : Avenue:travelling, Orbite:orbit",
     )
+    sub.add_parser(
+        "integrations", help="Registre UE5/MetaHuman : statuts et bloqueurs (aucun lancement)"
+    )
+    i = sub.add_parser(
+        "ilot-export", help="Écrire la commande build_ilot (îlot ilot-v0) pour Unreal"
+    )
+    i.add_argument("project")
+    i.add_argument("--seed", type=int, default=2412)
+    i.add_argument("--front-door", default="open", choices=("open", "closed"))
+    i.add_argument("--side-door", default="open", choices=("open", "closed"))
+    i.add_argument("--launch", action="store_true", help="Lancer réellement UnrealEditor-Cmd")
     c = sub.add_parser("build-city", help="Écrire la commande build_city pour Unreal")
     c.add_argument("project")
     c.add_argument("scene")
     c.add_argument("--launch", action="store_true", help="Lancer réellement UnrealEditor-Cmd")
     return p
+
+
+def _ilot_export(args) -> int:
+    """Îlot ilot-v0 -> commande build_ilot + données (CSV DataTable, StateTree, MetaHuman)."""
+    project = Path(args.project)
+    layout = ilot.generate(
+        ilot.IlotParams(seed=args.seed, front_door=args.front_door, side_door=args.side_door)
+    )
+    package = unreal_ilot.export(layout)
+    command_file = bridge.write_command(project, "build_ilot", package)
+    data = project / "Saved" / "StudioCreate" / "ilot" / layout["layout_sha256"][:12]
+    contracts.write_json(data / "ilot.json", layout)
+    contracts.write_json(data / "state_trees.json", package["state_trees"])
+    contracts.write_json(data / "metahuman_characters.json", package["characters"])
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "DT_IlotSchedule.csv").write_text(unreal_ilot.schedule_csv(layout), encoding="utf-8")
+    result = {
+        "command_file": str(command_file),
+        "data_dir": str(data),
+        "layout_sha256": layout["layout_sha256"],
+        "actions": len(package["actions"]),
+        "offline_check": package["offline_check"],
+        "launched": False,
+        "unreal_executed": False,
+        "render_verified": False,
+    }
+    if args.launch:
+        info = bridge.inspect_project(project)
+        ready = [
+            i
+            for i in bridge.doctor(project=project)["installations"]
+            if i["status"] == "COMPATIBLE_NOT_TESTED"
+        ]
+        if not ready or info["status"] != "OK":
+            raise bridge.BridgeError("Unreal ou projet non prêt : voir studio-create doctor.")
+        script = str(project / "Content" / "Python" / "studio_create_unreal" / "build_ilot.py")
+        argv_ = bridge.script_argv(ready[0], Path(info["uproject"]), script, command_file)
+        log = project / "Saved" / "StudioCreate" / "build_ilot.log"
+        result["exit_code"] = bridge.launch(argv_, log)
+        result["launched"] = True
+    emit(result, None)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -93,6 +146,11 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             return 0
+        if args.command == "integrations":
+            emit(integrations.summary(), None)
+            return 0
+        if args.command == "ilot-export":
+            return _ilot_export(args)
         if args.command == "build-city":
             project = Path(args.project)
             scene = contracts.validate_scene(

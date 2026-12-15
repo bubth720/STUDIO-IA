@@ -24,6 +24,17 @@ REQUIRED_PLUGINS = (
     "MovieRenderPipeline",
 )
 TARGET_VERSIONS = ((5, 6), (5, 7), (5, 8))  # targeted, NOT yet tested on hardware
+# Plugins of the UE5 + MetaHuman production base (strategic rectification). Reported only:
+# their absence never changes the diagnostic status, and presence proves nothing works.
+OPTIONAL_PLUGINS = {
+    "MetaHuman": "MetaHuman*.uplugin",
+    "PCG": "PCG.uplugin",
+    "StateTree": "StateTree.uplugin",
+    "MassAI": "MassAI.uplugin",
+    "ZoneGraph": "ZoneGraph.uplugin",
+    "ControlRig": "ControlRig.uplugin",
+    "PixelStreaming": "PixelStreaming*.uplugin",
+}
 
 
 def _template_dir() -> Path:
@@ -108,6 +119,11 @@ def inspect_install(root: Path) -> dict:
         if not hits:
             report["problems"].append(f"Plugin moteur introuvable : {name}")
     report["plugins"] = found
+    optional = {}
+    for name, pattern in OPTIONAL_PLUGINS.items():
+        hits = sorted(plugins_root.rglob(pattern)) if plugins_root.is_dir() else []
+        optional[name] = [str(h) for h in hits[:5]]
+    report["optional_plugins"] = optional
     if (major, minor) not in TARGET_VERSIONS:
         report["problems"].append(
             f"Version {major}.{minor} hors cible (5.6 à 5.8) ; le kit n'est pas prévu pour elle."
@@ -186,10 +202,12 @@ def create_project(
 
 def write_command(project: Path, command: str, payload: dict) -> Path:
     """Validated JSON command file read by the Unreal-side script (local IPC, no port)."""
-    if command not in ("build_city", "render"):
+    if command not in ("build_city", "build_ilot", "render"):
         raise BridgeError(f"Commande inconnue : {command}")
     if command == "build_city":
         payload = {"scene": payload, "actions": contracts.scene_actions(payload)}
+    elif command == "build_ilot" and not payload.get("offline_check", {}).get("ok"):
+        raise BridgeError("Export d'îlot refusé : le contrôle hors Unreal a échoué.")
     directory = project / "Saved" / "StudioCreate" / "commands"
     path = directory / f"{command}-{uuid.uuid4().hex}.json"
     contracts.write_json(path, {"schema_version": 1, "command": command, **payload})

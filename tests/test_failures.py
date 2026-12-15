@@ -19,6 +19,8 @@ def test_actual_invalid_filter_fails_without_export(source, tmp_path, tools):
 def test_unwritable_destination(source, tmp_path, tools):
     if os.name == "nt":
         pytest.skip("POSIX directory permissions are not Windows ACLs")
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root ignores directory permissions (container) : not a product failure")
     directory = tmp_path / "read-only"
     directory.mkdir()
     directory.chmod(0o500)

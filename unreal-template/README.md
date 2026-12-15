@@ -11,3 +11,9 @@ Unreal Engine : aucun PC compatible n'était disponible (voir `docs/create/ARCHI
 
 Créer une copie de travail : `studio-create new-project "<dossier neuf>"` (refuse un dossier
 non vide), puis l'ouvrir dans Unreal.
+
+## Îlot `ilot-v0` (UE5-00, NON EXÉCUTÉ)
+
+- **Générer la commande :** `studio-create ilot-export "<projet>" [--front-door closed]` écrit la commande `build_ilot` et ses données. Les données vont dans `Saved/StudioCreate/ilot/<empreinte>/` : DataTable CSV, StateTree, fiches MetaHuman.
+- **Exécuter dans Unreal :** `UnrealEditor-Cmd <projet>.uproject -run=pythonscript -script="Content/Python/studio_create_unreal/build_ilot.py <commande.json>"`.
+- **Ce qui est testé :** seulement le flux de contrôle de `build_ilot.py`, contre un faux module `unreal`. Les appels d'API restent à vérifier sur le PC cible (étape UE5-02).
